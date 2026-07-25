@@ -457,3 +457,87 @@ def eliminar_meta(
     db.commit()
 
     return None
+
+@app.get("/analisis/resumen", response_model=schemas.ResumenDashboard)
+def resumen_dashboard(
+    db: Session = Depends(get_db),
+    usuario_actual: models.Usuario = Depends(obtener_usuario_actual)
+):
+    ingresos = db.query(func.sum(models.Transaccion.monto)).filter(
+        models.Transaccion.usuario_id == usuario_actual.id,
+        models.Transaccion.tipo == "ingreso"
+    ).scalar()
+
+    gastos = db.query(func.sum(models.Transaccion.monto)).filter(
+        models.Transaccion.usuario_id == usuario_actual.id,
+        models.Transaccion.tipo == "gasto"
+    ).scalar()
+
+    if ingresos is None:
+        ingresos = 0.0
+
+    if gastos is None:
+        gastos = 0.0
+
+    saldo = ingresos - gastos
+
+    return {
+        "ingresos": ingresos,
+        "gastos": gastos,
+        "saldo": saldo
+    }
+
+@app.get("/analisis/por-categoria", response_model=list[schemas.GastoPorCategoria])
+def gasto_por_categoria(
+    db: Session = Depends(get_db),
+    usuario_actual: models.Usuario = Depends(obtener_usuario_actual)
+):
+    resultados = db.query(
+        models.Transaccion.categoria,
+        func.sum(models.Transaccion.monto)
+    ).filter(
+        models.Transaccion.usuario_id == usuario_actual.id,
+        models.Transaccion.tipo == "gasto"
+    ).group_by(models.Transaccion.categoria).all()
+
+    total_gastos = sum(total for categoria, total in resultados)
+
+    lista = []
+    for categoria, total in resultados:
+        if total_gastos > 0:
+            porcentaje = round(total / total_gastos * 100)
+        else:
+            porcentaje = 0
+        lista.append({
+            "categoria": categoria,
+            "total": total,
+            "porcentaje": porcentaje
+        })
+
+    lista.sort(key=lambda x: x["total"], reverse=True)
+
+    return lista
+
+@app.get("/analisis/por-mes", response_model=list[schemas.GastoPorMes])
+def gasto_por_mes(
+    db: Session = Depends(get_db),
+    usuario_actual: models.Usuario = Depends(obtener_usuario_actual)
+):
+    mes = func.to_char(models.Transaccion.fecha, "YYYY-MM")
+
+    resultados = db.query(
+        mes,
+        func.sum(models.Transaccion.monto)
+    ).filter(
+        models.Transaccion.usuario_id == usuario_actual.id,
+        models.Transaccion.tipo == "gasto"
+    ).group_by(mes).order_by(mes).all()
+
+    lista = []
+    for mes_valor, total in resultados:
+        lista.append({
+            "mes": mes_valor,
+            "total": total
+        })
+
+    return lista

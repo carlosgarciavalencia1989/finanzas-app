@@ -91,3 +91,17 @@ class FondoEmergenciaRespuesta(BaseModel):
     plazo_meses: int
     objetivo: float
     cuota_mensual: float
+
+class ResumenDashboard(BaseModel):
+    ingresos: float
+    gastos: float
+    saldo: float
+
+class GastoPorCategoria(BaseModel):
+    categoria: str
+    total: float
+    porcentaje: int
+
+class GastoPorMes(BaseModel):
+    mes: str
+    total: float
