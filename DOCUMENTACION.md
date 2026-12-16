@@ -2,7 +2,7 @@
 
 > **Documento vivo.** Se actualiza al final de cada sesión. Registra la arquitectura, la explicación de cada archivo línea por línea, los conceptos aprendidos y el estado del proyecto.
 >
-> **Autor:** Carlos · **Última actualización:** Sesión 11 (autenticación cerrada + CRUD completo de transacciones)
+> **Autor:** Carlos · **Última actualización:** Sesión 20 (backend completo + Login de la app móvil conectado)
 
 ---
 
@@ -18,6 +18,7 @@
 8. [Comandos de referencia rápida](#8-comandos-de-referencia-rápida)
 9. [Estado actual y próximos pasos](#9-estado-actual-y-próximos-pasos)
 10. [Registro de sesiones](#10-registro-de-sesiones)
+11. [App móvil (Expo)](#11-app-móvil-expo)
 - [Anexo A — Instalación de herramientas desde cero](#anexo-a--instalación-de-herramientas-desde-cero)
 
 ---
@@ -37,10 +38,12 @@ Este proyecto es, sobre todo, un **vehículo de aprendizaje**: el objetivo es en
 | ORM | SQLAlchemy |
 | Servidor | Uvicorn |
 | Seguridad | pwdlib (Argon2) + PyJWT |
-| Frontend (planeado) | React / React Native — por decidir |
+| App móvil | React Native con Expo SDK 54 (TypeScript) |
 | Control de versiones | Git + GitHub |
 
-**Repositorio:** `carlosgarciavalencia1989/finanzas-app`
+**Repositorios** (cuenta `carlosgarciavalencia1989`):
+- `finanzas-app` → el backend y este documento.
+- `finanzas-app-movil` → la app del celular (ver sección 11).
 
 ---
 
@@ -161,6 +164,7 @@ uvicorn main:app --reload
 - `main` = archivo `main.py` · `app` = la variable `app = FastAPI()`
 - `--reload` = reinicia solo al guardar cambios (para desarrollo)
 - Corre en `http://127.0.0.1:8000`
+- **Para que el celular lo alcance**, agrega `--host 0.0.0.0`: `uvicorn main:app --reload --host 0.0.0.0`
 - Documentación interactiva en `http://127.0.0.1:8000/docs`
 
 > ⚠️ El servidor debe quedarse corriendo en su terminal. Si la cierras o presionas `Ctrl+C`, se apaga y el navegador dará `ERR_CONNECTION_REFUSED`. Usa una **segunda terminal** para otros comandos.
@@ -170,6 +174,8 @@ uvicorn main:app --reload
 ## 5. Trabajar en dos equipos
 
 El proyecto vive en dos máquinas (portátil y PC de mesa), sincronizadas por GitHub.
+
+> Son **dos repositorios**: `finanzas-app` (backend) y `finanzas-app-movil` (app). El `git pull` y el `git push` se hacen **en cada uno**.
 
 **Qué viaja y qué no:**
 
@@ -194,6 +200,15 @@ El proyecto vive en dos máquinas (portátil y PC de mesa), sincronizadas por Gi
 4. Crear el `.env` con la contraseña de PostgreSQL **de ese equipo**
 5. Crear la base de datos `finanzas` en pgAdmin
 6. Arrancar: `uvicorn main:app --reload` (la tabla `usuarios` se crea sola)
+
+> ⚠️ **Un venv no se mueve ni se copia.** Guarda por dentro la ruta completa donde se creó. Si cambias la carpeta del proyecto de lugar, sale `Fatal error in launcher: Unable to create process`. Solución: borrar la carpeta `venv` y crearla de nuevo.
+
+> ⚠️ **Si `python` no se reconoce** pero está instalado, usa su ruta completa para crear el venv:
+> ```powershell
+> $py = "$env:LOCALAPPDATA\Programs\Python\Python314\python.exe"
+> & $py -m venv venv
+> ```
+> Con el venv activo, `python` ya funciona.
 
 **Generar/actualizar `requirements.txt`** (cuando instalas una librería nueva):
 ```powershell
@@ -322,6 +337,51 @@ class Transaccion(Base):
 - **`relationship(...)` + `back_populates`** → atajos de Python para navegar la conexión: `mi_usuario.transacciones` (todas las de un usuario) y `mi_transaccion.usuario` (el dueño de una transacción). No crean columnas nuevas; `back_populates` conecta las dos puntas.
 
 > **ForeignKey vs. relationship:** la `ForeignKey` es la conexión física (columna real en la BD); `relationship` es solo comodidad de código para navegarla.
+
+**Modelo `Presupuesto` (Sesión 12):** límites de gasto por categoría.
+
+```python
+class Presupuesto(Base):
+    __tablename__ = "presupuestos"
+
+    id = Column(Integer, primary_key=True, index=True)
+    categoria = Column(String, nullable=False)
+    limite = Column(Float, nullable=False)
+
+    usuario_id = Column(Integer, ForeignKey("usuarios.id"), nullable=False)
+
+    usuario = relationship("Usuario", back_populates="presupuestos")
+```
+
+- Guarda solo `categoria`, `limite` y el dueño. **No guarda** el gasto, el porcentaje ni el estado → esos se **calculan** al consultar, sumando transacciones.
+
+**Modelo `Meta` (Sesión 14):** metas de ahorro.
+
+```python
+class Meta(Base):
+    __tablename__ = "metas"
+
+    id = Column(Integer, primary_key=True, index=True)
+    nombre = Column(String, nullable=False)
+    objetivo = Column(Float, nullable=False)
+    meses = Column(Integer, nullable=False)
+    ahorrado = Column(Float, nullable=False, default=0.0)
+
+    usuario_id = Column(Integer, ForeignKey("usuarios.id"), nullable=False)
+
+    usuario = relationship("Usuario", back_populates="metas")
+```
+
+- **`meses` es `Integer`** → los meses son números enteros; `objetivo` y `ahorrado` son `Float` porque son dinero.
+- **`default=0.0`** → una meta nueva arranca con cero ahorrado. Lo pone SQLAlchemy desde Python, a diferencia de `server_default`, que lo pone la base de datos.
+- **No guarda** cuota, porcentaje ni lo que falta → se calculan.
+
+En `Usuario` se agregaron las otras puntas de la relación:
+
+```python
+presupuestos = relationship("Presupuesto", back_populates="usuario")
+metas = relationship("Meta", back_populates="usuario")
+```
 
 ---
 
@@ -479,6 +539,99 @@ class TransaccionRespuesta(BaseModel):
 - **`descripcion: str | None = None`** → campo opcional. El `| None` significa "texto **o** nada"; el `= None` es el valor por defecto si no se envía.
 - **`TransaccionRespuesta`** (lo que SALE): incluye todo, incluidos `id`, `fecha` y `usuario_id`, porque son datos que el usuario debe ver.
 - **Cuidado con las tildes:** el campo se llama `descripcion` **sin tilde** en los tres archivos (modelo, esquema, endpoint). Escribirlo con tilde causa errores. Regla: nombres internos sin tildes; el texto que ve el usuario sí puede llevarlas.
+
+**Esquemas de presupuestos (Sesión 12):**
+
+```python
+class PresupuestoCrear(BaseModel):
+    categoria: str
+    limite: float
+
+
+class PresupuestoRespuesta(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    categoria: str
+    limite: float
+    usuario_id: int
+
+    gastado: float
+    porcentaje: int
+    estado: str
+```
+
+- **`PresupuestoCrear`** → el usuario solo envía la categoría y el límite.
+- **`gastado`, `porcentaje` y `estado`** → **campos calculados**: no existen en la tabla, los arma el endpoint al responder.
+
+**Esquemas de metas (Sesiones 15-16):**
+
+```python
+class MetaCrear(BaseModel):
+    nombre: str
+    objetivo: float
+    meses: int
+
+
+class MetaRespuesta(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    nombre: str
+    objetivo: float
+    meses: int
+    ahorrado: float
+    usuario_id: int
+
+    cuota_mensual: float
+    porcentaje: int
+    falta: float
+
+
+class MetaAporte(BaseModel):
+    monto: float
+
+
+class FondoEmergenciaCalculo(BaseModel):
+    gastos_mensuales: float
+    meses_colchon: int
+    plazo_meses: int
+
+
+class FondoEmergenciaRespuesta(BaseModel):
+    gastos_mensuales: float
+    meses_colchon: int
+    plazo_meses: int
+    objetivo: float
+    cuota_mensual: float
+```
+
+- **`MetaCrear`** no pide `ahorrado` → arranca en 0.
+- **`MetaRespuesta`** agrega los calculados: `cuota_mensual`, `porcentaje` y `falta`.
+- **`MetaAporte`** → solo el monto que se suma a la meta.
+- **`FondoEmergencia...`** → entrada y salida de la calculadora. No tienen tabla.
+
+**Esquemas de análisis (Sesión 17):**
+
+```python
+class ResumenDashboard(BaseModel):
+    ingresos: float
+    gastos: float
+    saldo: float
+
+
+class GastoPorCategoria(BaseModel):
+    categoria: str
+    total: float
+    porcentaje: int
+
+
+class GastoPorMes(BaseModel):
+    mes: str
+    total: float
+```
+
+- **No llevan `ConfigDict(from_attributes=True)`** → se devuelven diccionarios armados a mano, no objetos de la BD.
 
 ---
 
@@ -661,6 +814,207 @@ Claves de cada uno:
 
 > **Patrón reutilizable:** cualquier endpoint protegido solo necesita `usuario_actual = Depends(obtener_usuario_actual)`. Y para "recursos que pertenecen a un usuario", el doble filtro (`id` del recurso + `usuario_id` del token) es la clave de seguridad. Este mismo molde servirá para presupuestos, metas y análisis.
 
+**El módulo de presupuestos — CRUD con alertas (Sesiones 12-13):**
+
+La pieza nueva es la función que calcula el estado de cada presupuesto:
+
+```python
+def calcular_estado_presupuesto(presupuesto: models.Presupuesto, db: Session):
+    gastado = db.query(func.sum(models.Transaccion.monto)).filter(
+        models.Transaccion.usuario_id == presupuesto.usuario_id,
+        models.Transaccion.categoria == presupuesto.categoria,
+        models.Transaccion.tipo == "gasto"
+    ).scalar()
+
+    if gastado is None:
+        gastado = 0.0
+
+    if presupuesto.limite > 0:
+        porcentaje = round(gastado / presupuesto.limite * 100)
+    else:
+        porcentaje = 0
+
+    if porcentaje >= 100:
+        estado = "excedido"
+    elif porcentaje >= 80:
+        estado = "cerca"
+    else:
+        estado = "ok"
+    
+    return {
+        "id": presupuesto.id,
+        "categoria": presupuesto.categoria,
+        "limite": presupuesto.limite,
+        "usuario_id": presupuesto.usuario_id,
+        "gastado": gastado,
+        "porcentaje": porcentaje,
+        "estado": estado
+    }
+```
+
+- **`func.sum(...)`** → le pide a PostgreSQL que sume. El triple filtro toma solo los gastos de ese usuario, de esa categoría y de tipo `"gasto"`.
+- **`.scalar()`** → devuelve **un solo valor**. ⚠️ Sin los paréntesis devuelve el método y sale el error `'method'`.
+- **`if gastado is None`** → si no hay gastos, la suma devuelve `None`, no 0; hay que convertirlo.
+- **`if presupuesto.limite > 0`** → protege contra la división por cero.
+- **El orden de los `if`** → primero `>= 100`, luego `>= 80`. Al revés, un 120% caería en "cerca".
+
+Los cuatro endpoints (`POST`, `GET`, `PUT` y `DELETE` sobre `/presupuestos`) siguen el molde de transacciones, con el mismo doble filtro de seguridad. Los que devuelven datos pasan por `calcular_estado_presupuesto(...)`. El `GET` usa una comprensión de lista:
+
+```python
+return [calcular_estado_presupuesto(p, db) for p in presupuestos]
+```
+
+> ⚠️ **Por revisar:** la suma incluye los gastos de **todas las fechas**, no solo los del mes actual. El diseño habla de "presupuesto del mes", así que hay que definir si se filtra por mes antes de construir esa pantalla.
+
+**El módulo de metas — CRUD, aportes y fondo de emergencia (Sesiones 14-16):**
+
+```python
+def calcular_estado_meta(meta: models.Meta):
+    if meta.meses > 0:
+        cuota_mensual = meta.objetivo / meta.meses
+    else:
+        cuota_mensual = 0.0
+
+    if meta.objetivo > 0:
+        porcentaje = round(meta.ahorrado / meta.objetivo * 100)
+    else:
+        porcentaje = 0
+
+    falta = meta.objetivo - meta.ahorrado
+
+    if falta < 0:
+        falta = 0.0
+
+    return {
+        "id": meta.id,
+        "nombre": meta.nombre,
+        "objetivo": meta.objetivo,
+        "meses": meta.meses,
+        "ahorrado": meta.ahorrado,
+        "usuario_id": meta.usuario_id,
+        "cuota_mensual": cuota_mensual,
+        "porcentaje": porcentaje,
+        "falta": falta
+    }
+```
+
+- **No recibe `db`** → todo sale de los datos que la meta ya tiene; no consulta la BD.
+- **`if falta < 0`** → evita mostrar un faltante negativo.
+
+Endpoints de metas:
+- **`POST /metas`** y **`GET /metas`** → crear y listar, con el molde conocido.
+- **`PUT /metas/{meta_id}`** y **`DELETE /metas/{meta_id}`** → editar y borrar. El `PUT` **no toca `ahorrado`**: el progreso se conserva aunque cambien el objetivo o el plazo.
+- **`POST /metas/{meta_id}/aportar`** → **acción de negocio**, no CRUD. Suma el monto a lo ahorrado, rechaza montos `<= 0` con `400` y limita el total al objetivo.
+- **`POST /metas/calcular-fondo-emergencia`** → **calculadora pura**: no lleva `db`. Devuelve `objetivo = gastos × meses de colchón` y `cuota = objetivo ÷ plazo`. Valida que los tres datos sean mayores a cero y exige token.
+
+El corazón de `aportar`:
+
+```python
+meta_db.ahorrado = meta_db.ahorrado + aporte.monto
+
+if meta_db.ahorrado > meta_db.objetivo:
+    meta_db.ahorrado = meta_db.objetivo
+```
+
+**El módulo de análisis — datos para las gráficas (Sesión 17):**
+
+Tres endpoints de solo consulta bajo el prefijo `/analisis/...`. **No crean tablas**: suman y agrupan las transacciones existentes, siempre filtradas por usuario.
+
+```python
+@app.get("/analisis/resumen", response_model=schemas.ResumenDashboard)
+def resumen_dashboard(
+    db: Session = Depends(get_db),
+    usuario_actual: models.Usuario = Depends(obtener_usuario_actual)
+):
+    ingresos = db.query(func.sum(models.Transaccion.monto)).filter(
+        models.Transaccion.usuario_id == usuario_actual.id,
+        models.Transaccion.tipo == "ingreso"
+    ).scalar()
+
+    gastos = db.query(func.sum(models.Transaccion.monto)).filter(
+        models.Transaccion.usuario_id == usuario_actual.id,
+        models.Transaccion.tipo == "gasto"
+    ).scalar()
+
+    if ingresos is None:
+        ingresos = 0.0
+
+    if gastos is None:
+        gastos = 0.0
+
+    saldo = ingresos - gastos
+
+    return {
+        "ingresos": ingresos,
+        "gastos": gastos,
+        "saldo": saldo
+    }
+
+
+@app.get("/analisis/por-categoria", response_model=list[schemas.GastoPorCategoria])
+def gasto_por_categoria(
+    db: Session = Depends(get_db),
+    usuario_actual: models.Usuario = Depends(obtener_usuario_actual)
+):
+    resultados = db.query(
+        models.Transaccion.categoria,
+        func.sum(models.Transaccion.monto)
+    ).filter(
+        models.Transaccion.usuario_id == usuario_actual.id,
+        models.Transaccion.tipo == "gasto"
+    ).group_by(models.Transaccion.categoria).all()
+
+    total_gastos = sum(total for categoria, total in resultados)
+
+    lista = []
+    for categoria, total in resultados:
+        if total_gastos > 0:
+            porcentaje = round(total / total_gastos * 100)
+        else:
+            porcentaje = 0
+        lista.append({
+            "categoria": categoria,
+            "total": total,
+            "porcentaje": porcentaje
+        })
+
+    lista.sort(key=lambda x: x["total"], reverse=True)
+
+    return lista
+
+
+@app.get("/analisis/por-mes", response_model=list[schemas.GastoPorMes])
+def gasto_por_mes(
+    db: Session = Depends(get_db),
+    usuario_actual: models.Usuario = Depends(obtener_usuario_actual)
+):
+    mes = func.to_char(models.Transaccion.fecha, "YYYY-MM")
+
+    resultados = db.query(
+        mes,
+        func.sum(models.Transaccion.monto)
+    ).filter(
+        models.Transaccion.usuario_id == usuario_actual.id,
+        models.Transaccion.tipo == "gasto"
+    ).group_by(mes).order_by(mes).all()
+
+    lista = []
+    for mes_valor, total in resultados:
+        lista.append({
+            "mes": mes_valor,
+            "total": total
+        })
+
+    return lista
+```
+
+- **`resumen`** → dos sumas (ingresos y gastos) y su resta, que es el saldo.
+- **`.group_by(...)`** → agrupa las filas antes de sumar: un total **por cada** categoría o mes, en vez de uno global.
+- **`func.to_char(fecha, "YYYY-MM")`** → función de PostgreSQL que reduce la fecha a "año-mes", para que todo un mes caiga en el mismo grupo.
+- **`.order_by(mes)`** → ordena los meses. Con el formato `YYYY-MM`, el orden alfabético coincide con el cronológico.
+- **`lista.sort(key=lambda x: x["total"], reverse=True)`** → ordena de mayor a menor. El `lambda` dice "usa el campo `total` como criterio".
+- **`sum()` de Python vs. `func.sum` de SQL** → el primero suma una lista que ya está en memoria; el segundo lo calcula la base de datos.
+
 ---
 
 ## 7. Conceptos clave aprendidos
@@ -702,6 +1056,26 @@ Claves de cada uno:
 
 **Dependencia (FastAPI)** — una función (como `get_db`) que FastAPI ejecuta automáticamente antes de un endpoint para proveerle algo (una sesión de BD).
 
+**Lógica de negocio** — las reglas propias de la app, más allá de guardar y leer (por ejemplo, "si pasas del 80% del límite, avisa").
+
+**Campos calculados** — datos que no se guardan, sino que se obtienen al consultar (porcentaje, cuota, estado). Así nunca quedan desactualizados.
+
+**Función de agregación (`func.sum`)** — pide a la base de datos una operación sobre muchas filas y devuelve un solo resultado. Se usa con `.scalar()`.
+
+**Agrupación (`.group_by`)** — divide las filas en grupos y aplica la agregación a cada uno. Es la base de los reportes.
+
+**Endpoint de acción** — una ruta que ejecuta una operación del negocio en vez de un CRUD, como `/metas/{meta_id}/aportar`.
+
+**`Base` vs. `BaseModel`** — `Base` (SQLAlchemy) es para las tablas de `models.py`; `BaseModel` (Pydantic) es para los esquemas de `schemas.py`.
+
+**`localhost` vs. IP local** — `localhost` (`127.0.0.1`) siempre es "este mismo aparato". Para el celular, `localhost` es el celular; por eso la app usa la IP del PC en la red.
+
+**Puerto** — la "puerta" en la que atiende cada servidor dentro del mismo PC: el backend en el 8000, Metro en el 8081 y PostgreSQL en el 5432.
+
+**`git stash`** — un "cajón" que guarda cambios sin hacer commit. Útil cuando `git pull` se detiene para no sobrescribir trabajo local.
+
+Los conceptos propios de la app móvil (componentes, estado, `fetch`) están en la sección 11.
+
 **Buenas prácticas adoptadas:**
 - Separar responsabilidades por archivo.
 - No repetirse (funciones reutilizables como las de `security.py`).
@@ -722,13 +1096,20 @@ deactivate                     # desactivar
 
 **Servidor:**
 ```powershell
-uvicorn main:app --reload      # arrancar (Ctrl+C para detener)
+uvicorn main:app --reload --host 0.0.0.0   # arrancar, visible para el celular (Ctrl+C para detener)
 ```
 
 **Librerías:**
 ```powershell
 pip install -r requirements.txt   # instalar todo desde la lista
 pip freeze > requirements.txt     # regenerar la lista
+```
+
+**App móvil** (en la carpeta `finanzas-app-movil`):
+```powershell
+npm install                       # instalar librerías (equipo nuevo)
+npx expo start                    # encender Metro y mostrar el QR
+ipconfig                          # ver la IP local del PC (Dirección IPv4)
 ```
 
 **Git (rutina diaria):**
@@ -760,16 +1141,25 @@ git log --oneline                 # ver historial de commits
 - [x] Migración del proyecto a un segundo equipo
 - [x] **Autenticación completa** → verificación de token + endpoint protegido `/perfil`
 - [x] **Módulo de transacciones — CRUD completo** (crear, listar, editar, borrar) con relación a usuarios y seguridad multiusuario
+- [x] **Presupuestos** → CRUD completo con alertas (ok / cerca / excedido)
+- [x] **Metas de ahorro** → CRUD, aportes y calculadora de fondo de emergencia
+- [x] **Análisis** → resumen, gasto por categoría y gasto por mes
+- [x] **🎉 Backend completo: los cinco módulos**
+- [x] Proyecto móvil creado con Expo SDK 54 y probado en un celular Android
+- [x] **Pantalla de Login conectada al backend** ("¡Login exitoso!" desde el celular)
 
-### 🔨 Próximos pasos (backend)
-1. **Presupuestos** → límites por categoría + lógica de alertas (80% / sobre el límite). *Mediano.*
-2. **Metas de ahorro** → calculadora de fondo de emergencia + cálculo de cuotas. *Mediano.*
-3. **Análisis** → datos para las gráficas (gasto por mes / por categoría). *Pequeño-mediano.*
+### 🔨 Próximos pasos (app móvil)
+1. **Guardar el token** y pasar del Login a la app. Hoy el token solo se imprime en la consola.
+2. **Dashboard** → `/analisis/resumen`, `/presupuestos` y `/transacciones`.
+3. **Transacciones**.
+4. **Presupuestos**.
+5. **Metas**.
+6. **Análisis**.
 
-> **Progreso estimado del backend: ~60-65%** — las dos piezas más difíciles (autenticación completa y el CRUD de transacciones) ya están hechas. Los módulos restantes reutilizan el mismo patrón (modelo → esquema → endpoints protegidos con doble filtro), así que el ritmo es más ágil.
-
-### 🎨 Frontend (más adelante)
-- Decidir framework: React web (PWA) vs. React Native / Expo (móvil nativo). El diseño hi-fi del equipo sugiere móvil nativo.
+### 📌 Pendientes por revisar
+- Definir si los presupuestos suman solo el mes actual (hoy suman todas las fechas).
+- La IP está escrita dentro de `index.tsx`; conviene dejarla en un solo archivo antes de agregar más pantallas.
+- Si el correo tiene formato inválido, el backend responde `422` y el aviso sale como `Error: [object Object]`, porque ahí `detail` es una lista y no un texto.
 
 ---
 
@@ -836,6 +1226,286 @@ git log --oneline                 # ver historial de commits
 - **CRUD de transacciones completo (las cuatro operaciones).**
 - Configuración de identidad de Git en el PC de mesa (`git config`).
 - Actualización de este documento con todo lo de las sesiones 9-11.
+
+### Sesión 12 — Presupuestos (crear + listar con alertas)
+- Modelo `Presupuesto` y esquemas con campos calculados.
+- Primera **lógica de negocio**: función `calcular_estado_presupuesto` con `func.sum`.
+- Estados de alerta: ok / cerca / excedido (80% / 100%).
+- Endpoints `POST` y `GET /presupuestos`.
+- Error `TypeError: 'method'` resuelto (faltaban los paréntesis en `.scalar()`).
+
+### Sesión 13 — Presupuestos (editar + borrar)
+- Endpoints `PUT` y `DELETE /presupuestos/{id}`.
+- **CRUD de presupuestos completo.**
+
+### Sesión 14 — Metas: modelo
+- Modelo `Meta` (nombre, objetivo, meses, ahorrado con `default=0.0`).
+- Tabla `metas` creada.
+
+### Sesión 15 — Metas: esquemas, CRUD base y aportes
+- Esquemas de metas con campos calculados (cuota, porcentaje, falta).
+- Función `calcular_estado_meta` (sin `db`).
+- Endpoints `POST` y `GET /metas`.
+- Endpoint de acción `POST /metas/{id}/aportar` (con validación y tope al objetivo).
+- Errores resueltos: `BaseModel` pegado en `models.py` por error, e indentación del `return`.
+
+### Sesión 16 — Metas: fondo de emergencia y remate
+- Calculadora `POST /metas/calcular-fondo-emergencia` (no toca la BD).
+- Endpoints `PUT` y `DELETE /metas/{id}`.
+- **Módulo de metas completo.**
+
+### Sesión 17 — Análisis y arranque de la app móvil
+- Endpoints `/analisis/resumen`, `/analisis/por-categoria` y `/analisis/por-mes`.
+- **🎉 Backend completo: los cinco módulos.**
+- Decisión de frontend: **React Native + Expo** (app nativa).
+- Creación del proyecto `finanzas-app-movil` (SDK 54) y primera app corriendo en el celular con el QR.
+
+### Sesión 18 — Pantalla de Login
+- Componentes, estado (`useState`), eventos y estilos con los colores del diseño.
+- El botón todavía imprimía los datos en la consola.
+- Commit: "Crear pantalla de login con campos y estado".
+
+### Sesión 19 — Conexión del Login con el backend (17 de noviembre de 2026)
+- `fetch` a `/login` usando la IP local del PC y el backend con `--host 0.0.0.0`.
+- La app mostró "datos incorrectos": la conexión funcionaba, faltaba un usuario en la base de ese equipo.
+- Estos cambios quedaron sin commit en el PC de mesa.
+
+### Sesión 20 — Login exitoso desde el celular (15 de diciembre de 2026)
+- PC de mesa: proyecto en `E:\Proyectos\App Finanzas`. Se recreó el venv, que apuntaba a la carpeta anterior en `C:`.
+- `git pull` bloqueado por los cambios sin commit: resuelto con `git stash` y recuperando la versión local.
+- Usuario de prueba registrado desde `/docs` (`201`).
+- Expo Go incompatible: se instaló la versión para SDK 54 desde `expo.dev/go`.
+- **"¡Login exitoso! 🎉" desde el celular.**
+- Commit: "Conectar login con el backend mediante fetch".
+- Este documento se puso al día: se recuperaron las sesiones 12 a 17 y se agregó la sección de la app móvil.
+
+---
+
+## 11. App móvil (Expo)
+
+Vive en su propio repositorio, `finanzas-app-movil`. Es el "comedor" del restaurante: muestra las pantallas y le hace los pedidos al backend.
+
+### Las piezas
+
+- **React Native** → permite crear apps de celular con componentes escritos en TypeScript.
+- **Expo** → el kit que rodea a React Native y evita configurar Android Studio para empezar.
+- **SDK 54** → la versión de Expo del proyecto.
+- **Metro** → el servidor que empaqueta el código y se lo envía al celular. Se enciende con `npx expo start`.
+- **Expo Go** → la app del celular que recibe ese código y lo muestra. Su SDK **debe coincidir** con el del proyecto.
+- **TypeScript (`.tsx`)** → JavaScript con tipos. La `x` indica que el archivo contiene elementos visuales.
+
+### Estructura del proyecto
+
+```
+finanzas-app-movil/
+├── app/                     # Las pantallas: cada archivo es una ruta
+│   ├── _layout.tsx          # Marco general de la app (navegación y tema)
+│   ├── modal.tsx            # Pantalla de ejemplo de la plantilla
+│   └── (tabs)/              # Grupo de pantallas con barra inferior
+│       ├── _layout.tsx      # Define las pestañas
+│       ├── index.tsx        # ⭐ Nuestro Login
+│       └── explore.tsx      # Pantalla de ejemplo de la plantilla
+├── components/              # Piezas visuales reutilizables (de la plantilla)
+├── constants/               # Valores fijos, como los colores del tema
+├── hooks/                   # Funciones reutilizables de React
+├── assets/                  # Imágenes e íconos
+├── node_modules/            # Librerías (NO se sube a GitHub)
+├── app.json                 # Configuración de Expo: nombre, ícono, orientación
+├── package.json             # Lista de librerías y comandos
+└── package-lock.json        # Versiones exactas instaladas
+```
+
+**Equivalencias con el backend:**
+
+| Backend (Python) | App móvil (JavaScript) |
+|---|---|
+| `venv/` | `node_modules/` |
+| `requirements.txt` | `package.json` |
+| `pip install -r requirements.txt` | `npm install` |
+| `uvicorn main:app --reload` | `npx expo start` |
+
+**Expo Router** convierte los archivos de `app/` en pantallas. `index.tsx` es la inicial de su carpeta, `_layout.tsx` envuelve a las demás, y los paréntesis de `(tabs)` agrupan pantallas sin aparecer en la ruta.
+
+> El Login está por ahora dentro de `(tabs)`, por eso se ve la barra inferior de la plantilla (Home / Explore). Se moverá a su lugar cuando se arme la navegación.
+
+### 📄 `app/(tabs)/index.tsx` — La pantalla de Login
+
+```tsx
+import { useState } from 'react';
+import { StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+
+export default function LoginScreen() {
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+
+  async function manejarLogin() {
+    try {
+      const respuesta = await fetch('http://192.168.1.77:8000/login', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          email: email,
+          password: password,
+        }),
+      });
+
+      const datos = await respuesta.json();
+
+      if (respuesta.ok) {
+        console.log('Token recibido:', datos.access_token);
+        alert('¡Login exitoso! 🎉');
+      } else {
+        alert('Error: ' + datos.detail);
+      }
+    } catch (error) {
+      console.log('Error de conexión:', error);
+      alert('No se pudo conectar con el servidor');
+    }
+  }
+
+  return (
+    <View style={styles.container}>
+      <Text style={styles.titulo}>Mis Finanzas</Text>
+      <Text style={styles.subtitulo}>Inicia sesión para continuar</Text>
+
+      <TextInput
+        style={styles.input}
+        placeholder="Correo electrónico"
+        value={email}
+        onChangeText={setEmail}
+        autoCapitalize="none"
+        keyboardType="email-address"
+      />
+
+      <TextInput
+        style={styles.input}
+        placeholder="Contraseña"
+        value={password}
+        onChangeText={setPassword}
+        secureTextEntry={true}
+      />
+
+      <TouchableOpacity style={styles.boton} onPress={manejarLogin}>
+        <Text style={styles.botonTexto}>Iniciar sesión</Text>
+      </TouchableOpacity>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  container: {
+    flex: 1,
+    justifyContent: 'center',
+    paddingHorizontal: 24,
+    backgroundColor: '#EAEAED',
+  },
+  titulo: {
+    fontSize: 32,
+    fontWeight: 'bold',
+    color: '#1F6F5C',
+    textAlign: 'center',
+  },
+  subtitulo: {
+    fontSize: 16,
+    color: '#85858C',
+    textAlign: 'center',
+    marginTop: 8,
+    marginBottom: 32,
+  },
+  input: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 14,
+    padding: 16,
+    fontSize: 16,
+    marginBottom: 16,
+    borderWidth: 1,
+    borderColor: '#E1E1E5',
+  },
+  boton: {
+    backgroundColor: '#1F6F5C',
+    borderRadius: 14,
+    padding: 16,
+    alignItems: 'center',
+    marginTop: 8,
+  },
+  botonTexto: {
+    color: '#FFFFFF',
+    fontSize: 16,
+    fontWeight: 'bold',
+  },
+});
+```
+
+**Importaciones:**
+- **`useState`** (de `react`) → la "memoria" de la pantalla.
+- **`View`** → una caja para agrupar elementos. **`Text`** → todo texto va dentro de este componente.
+- **`TextInput`** → campo para escribir. **`TouchableOpacity`** → elemento tocable que se aclara al presionarlo; es el botón.
+- **`StyleSheet`** → organiza los estilos.
+
+**El componente y su estado:**
+- **`export default function LoginScreen()`** → una pantalla es una función que devuelve lo que se ve. `export default` permite que Expo Router la encuentre.
+- **`const [email, setEmail] = useState('')`** → crea un dato (`email`) y la función para cambiarlo (`setEmail`), con un texto vacío al inicio. Al llamar a `setEmail`, la pantalla se redibuja sola.
+
+**`manejarLogin`, la conexión con el backend:**
+- **`async` / `await`** → la respuesta de la red tarda. `await` espera el resultado sin congelar la pantalla, y solo se usa dentro de una función `async`.
+- **`fetch('http://192.168.1.77:8000/login', {...})`** → hace la petición HTTP a la IP del PC, en el puerto 8000 y la ruta `/login`.
+- **`method: 'POST'`** → el mismo método que define `@app.post("/login")`.
+- **`'Content-Type': 'application/json'`** → avisa que los datos van en formato JSON.
+- **`JSON.stringify({...})`** → convierte el objeto en texto JSON. Los nombres `email` y `password` deben ser iguales a los del esquema `UsuarioLogin`.
+- **`await respuesta.json()`** → convierte la respuesta en un objeto utilizable.
+- **`respuesta.ok`** → verdadero si el código está entre 200 y 299.
+- **`datos.access_token`** → el token JWT que devuelve el esquema `Token`.
+- **`datos.detail`** → el mensaje del `HTTPException` del backend.
+- **`try / catch`** → `catch` atrapa los fallos **de conexión** (servidor apagado, otra red). Un `401` no entra ahí: el servidor sí respondió, y lo maneja el `else`.
+
+> 🔒 El `console.log` del token es solo para aprender. Hay que quitarlo cuando el token se guarde de forma segura.
+
+**Lo que se ve (`return`):**
+- **`value={email}` + `onChangeText={setEmail}`** → el campo muestra el estado y lo actualiza con cada letra.
+- **`autoCapitalize="none"`** → evita la mayúscula automática en el correo.
+- **`keyboardType="email-address"`** → muestra el teclado con `@`.
+- **`secureTextEntry={true}`** → oculta la contraseña.
+- **`onPress={manejarLogin}`** → ejecuta la función al tocar. Va **sin paréntesis**: se entrega la función; con `()` se ejecutaría al dibujar la pantalla.
+
+**Estilos:**
+- Se parecen a CSS, pero en JavaScript: `backgroundColor` en vez de `background-color`, y números sin `px`.
+- **`flex: 1`** → ocupa toda la pantalla. **`justifyContent: 'center'`** → centra en vertical.
+- **`borderRadius: 14`** → esquinas redondeadas.
+- Colores del diseño: verde `#1F6F5C`, fondo `#EAEAED`, texto apagado `#85858C` y bordes `#E1E1E5`.
+
+### El viaje completo de un login
+
+1. El usuario escribe y `useState` guarda cada campo.
+2. Al tocar el botón, `fetch` envía el JSON al backend por el Wi-Fi.
+3. FastAPI valida los datos con `UsuarioLogin`.
+4. El backend busca el correo en PostgreSQL y compara la contraseña con su hash.
+5. Si coincide, responde `200` con el token; si no, `401`.
+6. La app muestra "¡Login exitoso! 🎉" o el error.
+
+### Encender todo para trabajar
+
+Se necesitan **dos terminales abiertas a la vez**:
+
+| Terminal | Carpeta | Comando |
+|---|---|---|
+| 1. Backend | `finanzas-app` (con el venv activo) | `uvicorn main:app --reload --host 0.0.0.0` |
+| 2. App | `finanzas-app-movil` | `npx expo start` |
+
+1. Verifica la IP con `ipconfig`. Si cambió, actualízala en `index.tsx`.
+2. Abre `http://LA_IP:8000` en el navegador del celular; debe salir "Hola, mi backend funciona".
+3. Escanea el QR con Expo Go.
+
+### Errores frecuentes
+
+| Lo que sale | Causa probable | Solución |
+|---|---|---|
+| "No se pudo conectar con el servidor" | Backend apagado, IP cambiada u otra red | Revisar `uvicorn`, `ipconfig` y el Wi-Fi |
+| Abre en el PC pero no en el celular | Falta `--host 0.0.0.0` o lo bloquea el Firewall | Permitir el acceso en redes privadas |
+| "Email o contraseña incorrectos" | El usuario no existe en la base de **ese** equipo | Registrarlo desde `/docs` |
+| "Project is incompatible with this version of Expo Go" | Expo Go es de otro SDK | Instalar la del SDK 54 desde `https://expo.dev/go` y desactivar su actualización automática |
+| "Port 8081 is being used by another process" | Hay otro Expo encendido | Aceptar el 8082 con `Y` y escanear el QR nuevo |
 
 ---
 
