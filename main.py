@@ -85,10 +85,14 @@ def obtener_usuario_actual(
     return usuario
 
 def calcular_estado_presupuesto(presupuesto: models.Presupuesto, db: Session):
+    mes_transaccion = func.to_char(models.Transaccion.fecha, "YYYY-MM")
+    mes_actual = func.to_char(func.now(), "YYYY-MM")
+
     gastado = db.query(func.sum(models.Transaccion.monto)).filter(
         models.Transaccion.usuario_id == presupuesto.usuario_id,
         models.Transaccion.categoria == presupuesto.categoria,
-        models.Transaccion.tipo == "gasto"
+        models.Transaccion.tipo == "gasto",
+        mes_transaccion == mes_actual
     ).scalar()
 
     if gastado is None:
@@ -105,7 +109,7 @@ def calcular_estado_presupuesto(presupuesto: models.Presupuesto, db: Session):
         estado = "cerca"
     else:
         estado = "ok"
-    
+
     return {
         "id": presupuesto.id,
         "categoria": presupuesto.categoria,

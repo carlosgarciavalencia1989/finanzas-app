@@ -2,7 +2,7 @@
 
 > **Documento vivo.** Se actualiza al final de cada sesión. Registra la arquitectura, la explicación de cada archivo línea por línea, los conceptos aprendidos y el estado del proyecto.
 >
-> **Autor:** Carlos · **Última actualización:** Sesión 20 (backend completo + Login de la app móvil conectado)
+> **Autor:** Carlos · **Última actualización:** Sesión 21 (sesión guardada en el celular, navegación Login-Inicio y presupuestos por mes)
 
 ---
 
@@ -820,10 +820,14 @@ La pieza nueva es la función que calcula el estado de cada presupuesto:
 
 ```python
 def calcular_estado_presupuesto(presupuesto: models.Presupuesto, db: Session):
+    mes_transaccion = func.to_char(models.Transaccion.fecha, "YYYY-MM")
+    mes_actual = func.to_char(func.now(), "YYYY-MM")
+
     gastado = db.query(func.sum(models.Transaccion.monto)).filter(
         models.Transaccion.usuario_id == presupuesto.usuario_id,
         models.Transaccion.categoria == presupuesto.categoria,
-        models.Transaccion.tipo == "gasto"
+        models.Transaccion.tipo == "gasto",
+        mes_transaccion == mes_actual
     ).scalar()
 
     if gastado is None:
@@ -840,7 +844,7 @@ def calcular_estado_presupuesto(presupuesto: models.Presupuesto, db: Session):
         estado = "cerca"
     else:
         estado = "ok"
-    
+
     return {
         "id": presupuesto.id,
         "categoria": presupuesto.categoria,
@@ -852,7 +856,8 @@ def calcular_estado_presupuesto(presupuesto: models.Presupuesto, db: Session):
     }
 ```
 
-- **`func.sum(...)`** → le pide a PostgreSQL que sume. El triple filtro toma solo los gastos de ese usuario, de esa categoría y de tipo `"gasto"`.
+- **`func.sum(...)`** → le pide a PostgreSQL que sume. El filtro toma solo los gastos de ese usuario, de esa categoría, de tipo `"gasto"` y **del mes actual**.
+- **`mes_transaccion` y `mes_actual` (Sesión 21)** → convierten la fecha del gasto y la de hoy (`func.now()`) en "año-mes", por ejemplo `2026-12`, y se comparan. Se incluye el año para no mezclar diciembre de un año con el de otro.
 - **`.scalar()`** → devuelve **un solo valor**. ⚠️ Sin los paréntesis devuelve el método y sale el error `'method'`.
 - **`if gastado is None`** → si no hay gastos, la suma devuelve `None`, no 0; hay que convertirlo.
 - **`if presupuesto.limite > 0`** → protege contra la división por cero.
@@ -864,7 +869,7 @@ Los cuatro endpoints (`POST`, `GET`, `PUT` y `DELETE` sobre `/presupuestos`) sig
 return [calcular_estado_presupuesto(p, db) for p in presupuestos]
 ```
 
-> ⚠️ **Por revisar:** la suma incluye los gastos de **todas las fechas**, no solo los del mes actual. El diseño habla de "presupuesto del mes", así que hay que definir si se filtra por mes antes de construir esa pantalla.
+> **Corregido en la Sesión 21:** antes sumaba los gastos de todas las fechas y el presupuesto nunca volvía a cero. Los gastos de meses anteriores no se borran; solo dejan de contar.
 
 **El módulo de metas — CRUD, aportes y fondo de emergencia (Sesiones 14-16):**
 
@@ -1147,19 +1152,21 @@ git log --oneline                 # ver historial de commits
 - [x] **🎉 Backend completo: los cinco módulos**
 - [x] Proyecto móvil creado con Expo SDK 54 y probado en un celular Android
 - [x] **Pantalla de Login conectada al backend** ("¡Login exitoso!" desde el celular)
+- [x] **Sesión completa** → token cifrado en el celular, revisión al abrir la app y Cerrar sesión
+- [x] Navegación Login → Inicio
+- [x] Presupuestos calculados solo con los gastos del mes actual
 
 ### 🔨 Próximos pasos (app móvil)
-1. **Guardar el token** y pasar del Login a la app. Hoy el token solo se imprime en la consola.
-2. **Dashboard** → `/analisis/resumen`, `/presupuestos` y `/transacciones`.
-3. **Transacciones**.
-4. **Presupuestos**.
-5. **Metas**.
-6. **Análisis**.
+1. **Dashboard** → `/analisis/resumen`, `/presupuestos` y `/transacciones`.
+2. **Transacciones**.
+3. **Presupuestos**.
+4. **Metas**.
+5. **Análisis**.
 
 ### 📌 Pendientes por revisar
-- Definir si los presupuestos suman solo el mes actual (hoy suman todas las fechas).
-- La IP está escrita dentro de `index.tsx`; conviene dejarla en un solo archivo antes de agregar más pantallas.
-- Si el correo tiene formato inválido, el backend responde `422` y el aviso sale como `Error: [object Object]`, porque ahí `detail` es una lista y no un texto.
+- **Token vencido con la app abierta:** dura 30 minutos y solo se revisa al abrir. Las pantallas que pidan datos deben manejar el `401`.
+- **Cerrar sesión** está en Inicio de forma provisional; se moverá a Ajustes.
+- La pestaña **Explore** es de la plantilla; se quitará al armar la barra inferior del diseño.
 
 ---
 
@@ -1279,6 +1286,16 @@ git log --oneline                 # ver historial de commits
 - Commit: "Conectar login con el backend mediante fetch".
 - Este documento se puso al día: se recuperaron las sesiones 12 a 17 y se agregó la sección de la app móvil.
 
+### Sesión 21 — Sesión guardada y presupuestos por mes (17 de diciembre de 2026)
+- Instalación de `expo-secure-store` y archivo `services/sesion.ts` (guardar, obtener y borrar el token).
+- Dirección del backend en un solo archivo: `constants/api.ts`.
+- Login movido a `app/login.tsx`; `app/(tabs)/index.tsx` pasa a ser Inicio.
+- "Portero" en `app/(tabs)/_layout.tsx`, que valida el token con `/perfil`.
+- Botón provisional de Cerrar sesión en Inicio.
+- Backend: `calcular_estado_presupuesto` ahora cuenta solo el mes actual. Probado pasando un gasto al mes anterior desde pgAdmin: de 700.000 ("excedido") bajó a 400.000 ("cerca").
+- Error resuelto: `401` en `/docs` por pegar el token con comillas en Authorize.
+- Commits de la app: "Guardar token de sesion con expo-secure-store" y "Agregar navegacion Login-Inicio, revision de sesion y cerrar sesion".
+
 ---
 
 ## 11. App móvil (Expo)
@@ -1300,13 +1317,15 @@ Vive en su propio repositorio, `finanzas-app-movil`. Es el "comedor" del restaur
 finanzas-app-movil/
 ├── app/                     # Las pantallas: cada archivo es una ruta
 │   ├── _layout.tsx          # Marco general de la app (navegación y tema)
+│   ├── login.tsx            # ⭐ Pantalla de Login
 │   ├── modal.tsx            # Pantalla de ejemplo de la plantilla
 │   └── (tabs)/              # Grupo de pantallas con barra inferior
-│       ├── _layout.tsx      # Define las pestañas
-│       ├── index.tsx        # ⭐ Nuestro Login
+│       ├── _layout.tsx      # ⭐ El "portero" y las pestañas
+│       ├── index.tsx        # ⭐ Inicio
 │       └── explore.tsx      # Pantalla de ejemplo de la plantilla
 ├── components/              # Piezas visuales reutilizables (de la plantilla)
-├── constants/               # Valores fijos, como los colores del tema
+├── constants/               # Valores fijos: api.ts (dirección del backend) y colores
+├── services/                # Funciones sin pantalla: sesion.ts (el token)
 ├── hooks/                   # Funciones reutilizables de React
 ├── assets/                  # Imágenes e íconos
 ├── node_modules/            # Librerías (NO se sube a GitHub)
@@ -1326,21 +1345,59 @@ finanzas-app-movil/
 
 **Expo Router** convierte los archivos de `app/` en pantallas. `index.tsx` es la inicial de su carpeta, `_layout.tsx` envuelve a las demás, y los paréntesis de `(tabs)` agrupan pantallas sin aparecer en la ruta.
 
-> El Login está por ahora dentro de `(tabs)`, por eso se ve la barra inferior de la plantilla (Home / Explore). Se moverá a su lugar cuando se arme la navegación.
+> El Login está **fuera** de `(tabs)`, por eso no muestra la barra inferior. Lo que no es pantalla (`services/`, `constants/`) va fuera de `app/`, porque Expo Router convierte en ruta todo lo que haya ahí.
 
-### 📄 `app/(tabs)/index.tsx` — La pantalla de Login
+### 📄 `constants/api.ts` — La dirección del backend
+
+```ts
+export const URL_API = 'http://192.168.1.77:8000';
+```
+
+- Es el **único lugar** con la IP. Si cambia la red o el equipo, se corrige solo aquí.
+
+### 📄 `services/sesion.ts` — La caja fuerte del token
+
+```ts
+import * as SecureStore from 'expo-secure-store';
+
+const CLAVE_TOKEN = 'token';
+
+export async function guardarToken(token: string) {
+  await SecureStore.setItemAsync(CLAVE_TOKEN, token);
+}
+
+export async function obtenerToken() {
+  return await SecureStore.getItemAsync(CLAVE_TOKEN);
+}
+
+export async function borrarToken() {
+  await SecureStore.deleteItemAsync(CLAVE_TOKEN);
+}
+```
+
+- **`expo-secure-store`** → guarda datos **cifrados** en el celular.
+- **`CLAVE_TOKEN`** → la etiqueta con la que se guarda; las tres funciones usan la misma.
+- **`obtenerToken`** → devuelve `null` si no hay token.
+- **`export`** → permite usar las funciones desde otros archivos.
+
+### 📄 `app/login.tsx` — La pantalla de Login
 
 ```tsx
+import { useRouter } from 'expo-router';
 import { useState } from 'react';
 import { StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 
+import { URL_API } from '@/constants/api';
+import { guardarToken } from '@/services/sesion';
+
 export default function LoginScreen() {
+  const router = useRouter();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
 
   async function manejarLogin() {
     try {
-      const respuesta = await fetch('http://192.168.1.77:8000/login', {
+      const respuesta = await fetch(`${URL_API}/login`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -1354,14 +1411,16 @@ export default function LoginScreen() {
       const datos = await respuesta.json();
 
       if (respuesta.ok) {
-        console.log('Token recibido:', datos.access_token);
-        alert('¡Login exitoso! 🎉');
+        await guardarToken(datos.access_token);
+        router.replace('/');
+      } else if (respuesta.status === 422) {
+        alert('Revisa que el correo esté bien escrito');
       } else {
         alert('Error: ' + datos.detail);
       }
     } catch (error) {
-      console.log('Error de conexión:', error);
-      alert('No se pudo conectar con el servidor');
+      console.log('Error en el login:', error);
+      alert('No se pudo iniciar sesión. Revisa la conexión con el servidor');
     }
   }
 
@@ -1443,6 +1502,8 @@ const styles = StyleSheet.create({
 - **`View`** → una caja para agrupar elementos. **`Text`** → todo texto va dentro de este componente.
 - **`TextInput`** → campo para escribir. **`TouchableOpacity`** → elemento tocable que se aclara al presionarlo; es el botón.
 - **`StyleSheet`** → organiza los estilos.
+- **`useRouter`** → permite cambiar de pantalla desde el código.
+- **`@/`** → significa "desde la raíz del proyecto".
 
 **El componente y su estado:**
 - **`export default function LoginScreen()`** → una pantalla es una función que devuelve lo que se ve. `export default` permite que Expo Router la encuentre.
@@ -1450,17 +1511,19 @@ const styles = StyleSheet.create({
 
 **`manejarLogin`, la conexión con el backend:**
 - **`async` / `await`** → la respuesta de la red tarda. `await` espera el resultado sin congelar la pantalla, y solo se usa dentro de una función `async`.
-- **`fetch('http://192.168.1.77:8000/login', {...})`** → hace la petición HTTP a la IP del PC, en el puerto 8000 y la ruta `/login`.
+- **``fetch(`${URL_API}/login`, {...})``** → hace la petición HTTP. Las comillas invertidas permiten insertar variables con `${...}`, como el f-string de Python.
 - **`method: 'POST'`** → el mismo método que define `@app.post("/login")`.
 - **`'Content-Type': 'application/json'`** → avisa que los datos van en formato JSON.
 - **`JSON.stringify({...})`** → convierte el objeto en texto JSON. Los nombres `email` y `password` deben ser iguales a los del esquema `UsuarioLogin`.
 - **`await respuesta.json()`** → convierte la respuesta en un objeto utilizable.
 - **`respuesta.ok`** → verdadero si el código está entre 200 y 299.
-- **`datos.access_token`** → el token JWT que devuelve el esquema `Token`.
+- **`datos.access_token`** → el token JWT; `guardarToken` lo deja cifrado en el celular.
+- **`router.replace('/')`** → va a Inicio y **reemplaza** el Login en el historial, para que el botón Atrás no regrese a él.
+- **`respuesta.status === 422`** → el correo tiene mal formato. Se maneja aparte porque ahí `detail` es una lista, no un texto.
 - **`datos.detail`** → el mensaje del `HTTPException` del backend.
-- **`try / catch`** → `catch` atrapa los fallos **de conexión** (servidor apagado, otra red). Un `401` no entra ahí: el servidor sí respondió, y lo maneja el `else`.
+- **`try / catch`** → `catch` atrapa los fallos de conexión (servidor apagado, otra red) o al guardar el token. Un `401` no entra ahí: el servidor sí respondió, y lo maneja el `else`.
 
-> 🔒 El `console.log` del token es solo para aprender. Hay que quitarlo cuando el token se guarde de forma segura.
+> 🔒 El token **nunca** se imprime en la consola: quien lo tenga puede entrar a la cuenta mientras siga vigente.
 
 **Lo que se ve (`return`):**
 - **`value={email}` + `onChangeText={setEmail}`** → el campo muestra el estado y lo actualiza con cada letra.
@@ -1475,6 +1538,96 @@ const styles = StyleSheet.create({
 - **`borderRadius: 14`** → esquinas redondeadas.
 - Colores del diseño: verde `#1F6F5C`, fondo `#EAEAED`, texto apagado `#85858C` y bordes `#E1E1E5`.
 
+### 📄 `app/(tabs)/_layout.tsx` — El portero
+
+Envuelve todas las pantallas con barra inferior, así que un solo control las protege a todas. Es el equivalente de `Depends(obtener_usuario_actual)` en el backend.
+
+```tsx
+type EstadoSesion = 'revisando' | 'dentro' | 'fuera';
+
+export default function TabLayout() {
+  const colorScheme = useColorScheme();
+  const [estado, setEstado] = useState<EstadoSesion>('revisando');
+
+  useEffect(() => {
+    async function revisarSesion() {
+      try {
+        const token = await obtenerToken();
+
+        if (token === null) {
+          setEstado('fuera');
+          return;
+        }
+
+        const respuesta = await fetch(`${URL_API}/perfil`, {
+          headers: {
+            Authorization: `Bearer ${token}`,
+          },
+        });
+
+        if (respuesta.ok) {
+          setEstado('dentro');
+          return;
+        }
+
+        if (respuesta.status === 401) {
+          await borrarToken();
+        }
+        setEstado('fuera');
+      } catch (error) {
+        console.log('Error al revisar la sesión:', error);
+        setEstado('fuera');
+      }
+    }
+
+    revisarSesion();
+  }, []);
+
+  if (estado === 'revisando') {
+    return (
+      <View style={{ flex: 1, justifyContent: 'center', backgroundColor: '#EAEAED' }}>
+        <ActivityIndicator size="large" color="#1F6F5C" />
+      </View>
+    );
+  }
+
+  if (estado === 'fuera') {
+    return <Redirect href="/login" />;
+  }
+
+  // ...después sigue el <Tabs> con las pestañas
+}
+```
+
+- **`type EstadoSesion`** → limita el estado a esos tres textos; otro valor se marca como error.
+- **`useEffect(() => {...}, [])`** → ejecuta la revisión **una vez**, al aparecer la pantalla. Los corchetes vacíos significan "no la repitas".
+- **`` Authorization: `Bearer ${token}` ``** → así se presenta el token. `HTTPBearer` lo lee de ahí. `Bearer` lleva un espacio después.
+- **`401`** → el token venció o no es válido, y se borra.
+- **`ActivityIndicator`** → la rueda de carga mientras responde el backend.
+- **`<Redirect href="/login" />`** → envía al Login en vez de dibujar las pestañas.
+- Si el backend está apagado, se muestra el Login, pero el token **no** se borra.
+
+### 📄 `app/(tabs)/index.tsx` — Inicio (provisional)
+
+```tsx
+  async function cerrarSesion() {
+    await borrarToken();
+    router.replace('/login');
+  }
+```
+
+- Primero borra el token y luego va al Login. Si el token siguiera guardado, la app volvería a entrar sola.
+
+### 📄 `app/_layout.tsx` — El marco general
+
+Se agregó una línea para que el Login no muestre la barra superior con el título:
+
+```tsx
+<Stack.Screen name="login" options={{ headerShown: false }} />
+```
+
+> Hay **dos** `_layout.tsx`: el de `app/` ordena las pantallas una sobre otra (`Stack`) y el de `app/(tabs)/` arma las pestañas (`Tabs`).
+
 ### El viaje completo de un login
 
 1. El usuario escribe y `useState` guarda cada campo.
@@ -1482,7 +1635,8 @@ const styles = StyleSheet.create({
 3. FastAPI valida los datos con `UsuarioLogin`.
 4. El backend busca el correo en PostgreSQL y compara la contraseña con su hash.
 5. Si coincide, responde `200` con el token; si no, `401`.
-6. La app muestra "¡Login exitoso! 🎉" o el error.
+6. La app guarda el token cifrado y pasa a Inicio, o muestra el error.
+7. Al volver a abrir la app, el portero revisa el token con `/perfil`: si sirve, entra directo; si venció, pide iniciar sesión.
 
 ### Encender todo para trabajar
 
@@ -1493,7 +1647,7 @@ Se necesitan **dos terminales abiertas a la vez**:
 | 1. Backend | `finanzas-app` (con el venv activo) | `uvicorn main:app --reload --host 0.0.0.0` |
 | 2. App | `finanzas-app-movil` | `npx expo start` |
 
-1. Verifica la IP con `ipconfig`. Si cambió, actualízala en `index.tsx`.
+1. Verifica la IP con `ipconfig`. Si cambió, actualízala en `constants/api.ts`.
 2. Abre `http://LA_IP:8000` en el navegador del celular; debe salir "Hola, mi backend funciona".
 3. Escanea el QR con Expo Go.
 
@@ -1501,11 +1655,13 @@ Se necesitan **dos terminales abiertas a la vez**:
 
 | Lo que sale | Causa probable | Solución |
 |---|---|---|
-| "No se pudo conectar con el servidor" | Backend apagado, IP cambiada u otra red | Revisar `uvicorn`, `ipconfig` y el Wi-Fi |
+| "No se pudo iniciar sesión. Revisa la conexión con el servidor" | Backend apagado, IP cambiada u otra red | Revisar `uvicorn`, `ipconfig` y el Wi-Fi |
 | Abre en el PC pero no en el celular | Falta `--host 0.0.0.0` o lo bloquea el Firewall | Permitir el acceso en redes privadas |
 | "Email o contraseña incorrectos" | El usuario no existe en la base de **ese** equipo | Registrarlo desde `/docs` |
 | "Project is incompatible with this version of Expo Go" | Expo Go es de otro SDK | Instalar la del SDK 54 desde `https://expo.dev/go` y desactivar su actualización automática |
 | "Port 8081 is being used by another process" | Hay otro Expo encendido | Aceptar el 8082 con `Y` y escanear el QR nuevo |
+| `401` en `/docs` después de autorizarse | El token se pegó con comillas o ya venció | Authorize → Logout y pegarlo sin comillas |
+| No encuentra una librería después de `git pull` | `node_modules` no viaja por GitHub | Correr `npm install` |
 
 ---
 
