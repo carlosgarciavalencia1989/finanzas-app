@@ -2,7 +2,7 @@
 
 > **Documento vivo.** Se actualiza al final de cada sesión. Registra la arquitectura, la explicación de cada archivo línea por línea, los conceptos aprendidos y el estado del proyecto.
 >
-> **Autor:** Carlos · **Última actualización:** Sesión 21 (sesión guardada en el celular, navegación Login-Inicio y presupuestos por mes)
+> **Autor:** Carlos · **Última actualización:** Sesión 22 (dashboard, agregar transacciones, Presupuestos y Metas en la app)
 
 ---
 
@@ -1155,18 +1155,28 @@ git log --oneline                 # ver historial de commits
 - [x] **Sesión completa** → token cifrado en el celular, revisión al abrir la app y Cerrar sesión
 - [x] Navegación Login → Inicio
 - [x] Presupuestos calculados solo con los gastos del mes actual
+- [x] **Dashboard (Inicio)** → saldo, alerta, presupuesto del mes y movimientos recientes
+- [x] **Agregar ingresos y gastos** desde el celular, con teclado numérico propio
+- [x] **Pantalla de Presupuestos** con sus tres estados (verde, ámbar, rojo)
+- [x] **Metas completo** → lista, nueva meta, detalle con anillo y aportes, calculadora de fondo de emergencia
 
 ### 🔨 Próximos pasos (app móvil)
-1. **Dashboard** → `/analisis/resumen`, `/presupuestos` y `/transacciones`.
-2. **Transacciones**.
-3. **Presupuestos**.
-4. **Metas**.
-5. **Análisis**.
+1. **Análisis** → `/analisis/por-mes` y `/analisis/por-categoria`. Decidir antes si "por categoría" cuenta solo el mes actual (hoy suma todas las fechas).
+2. **Barra inferior del diseño**: cinco destinos con el **+** en el centro (hoy flota en Inicio).
+3. **Ajustes**: modo claro/oscuro y mover ahí Cerrar sesión.
+4. **Pulido visual**: fuentes del diseño (Space Mono, Bricolage Grotesque, Hanken Grotesk) y el brillo lima de la tarjeta de saldo.
 
 ### 📌 Pendientes por revisar
-- **Token vencido con la app abierta:** dura 30 minutos y solo se revisa al abrir. Las pantallas que pidan datos deben manejar el `401`.
+- **Orden de las metas:** `GET /metas` no tiene `order_by`; PostgreSQL puede cambiar el orden después de una actualización, y con él la tarjeta héroe. Arreglo: `.order_by(models.Meta.id)` en el backend.
+- **Historial de aportes y "Mes sin aporte":** el diseño los muestra, pero el backend solo guarda el total ahorrado. Requiere una tabla de aportes.
+- **"Recordar aporte cada mes":** el diseño lo trae en Nueva meta; se dejó fuera porque el backend no lo guarda.
+- **Crear y editar presupuestos** desde la app: el diseño no muestra esa pantalla; hoy se crean desde `/docs`.
+- **Tocar el banner o la tarjeta de presupuesto en Inicio** debería llevar a Presupuestos (aún no conectado).
+- **Datos de prueba:** hay dos metas "Fondo de emergencia" (la de `/docs` y la de la calculadora).
+- **Token vencido con la app abierta:** cada pantalla ya lo maneja enviando al Login cuando el backend responde `401`.
 - **Cerrar sesión** está en Inicio de forma provisional; se moverá a Ajustes.
-- La pestaña **Explore** es de la plantilla; se quitará al armar la barra inferior del diseño.
+- **Avisos de `npm audit`:** no correr `npm audit fix --force`; se resuelven al actualizar a un SDK nuevo de Expo antes de publicar.
+- **Pantalla del celular de prueba:** posible retención de imagen en la tarjeta oscura; revisar al probar en otro celular.
 
 ---
 
@@ -1296,6 +1306,18 @@ git log --oneline                 # ver historial de commits
 - Error resuelto: `401` en `/docs` por pegar el token con comillas en Authorize.
 - Commits de la app: "Guardar token de sesion con expo-secure-store" y "Agregar navegacion Login-Inicio, revision de sesion y cerrar sesion".
 
+### Sesión 22 — Dashboard, transacciones, Presupuestos y Metas (27 de diciembre de 2026)
+- Celular de prueba restablecido de fábrica; Expo Go para SDK 54 instalado desde `expo.dev/go`.
+- `services/api.ts` con `pedirConToken` (GET y POST con token, manejo del `401`) y `utils/formato.ts` (`formatoCOP` y `abreviarCOP`).
+- **Dashboard**: tarjeta de saldo, banner de alerta, presupuesto del mes y movimientos recientes, con `Promise.all`.
+- **Modal para agregar transacciones** (`components/modal-transaccion.tsx`) con selector Gasto/Ingreso, teclado propio y chips de categoría; el Inicio se recarga al guardar.
+- Refactor: `utils/presupuestos.ts` con lo compartido entre Inicio y Presupuestos.
+- **Pantalla de Presupuestos** y pestaña en la barra; se quitó `explore.tsx`.
+- **Metas**: lista con tarjeta héroe, `app/nueva-meta.tsx`, detalle `app/meta/[id].tsx` con anillo SVG y aporte, y `app/fondo-emergencia.tsx` con deslizador.
+- Librerías nuevas: `react-native-svg` y `@react-native-community/slider`.
+- Errores resueltos: código pegado en el `_layout.tsx` equivocado (app en blanco), pestaña "explore" que seguía apareciendo porque el archivo existía, aviso de TypeScript por rutas tipadas (se quita reiniciando Expo) y terminal abierta en `C:\WINDOWS\system32` en vez de la carpeta del proyecto.
+- 9 commits en `finanzas-app-movil`, de "Dashboard: tarjeta de saldo con datos del backend" a "Calculadora de fondo de emergencia".
+
 ---
 
 ## 11. App móvil (Expo)
@@ -1315,24 +1337,39 @@ Vive en su propio repositorio, `finanzas-app-movil`. Es el "comedor" del restaur
 
 ```
 finanzas-app-movil/
-├── app/                     # Las pantallas: cada archivo es una ruta
-│   ├── _layout.tsx          # Marco general de la app (navegación y tema)
-│   ├── login.tsx            # ⭐ Pantalla de Login
-│   ├── modal.tsx            # Pantalla de ejemplo de la plantilla
-│   └── (tabs)/              # Grupo de pantallas con barra inferior
-│       ├── _layout.tsx      # ⭐ El "portero" y las pestañas
-│       ├── index.tsx        # ⭐ Inicio
-│       └── explore.tsx      # Pantalla de ejemplo de la plantilla
-├── components/              # Piezas visuales reutilizables (de la plantilla)
-├── constants/               # Valores fijos: api.ts (dirección del backend) y colores
-├── services/                # Funciones sin pantalla: sesion.ts (el token)
-├── hooks/                   # Funciones reutilizables de React
-├── assets/                  # Imágenes e íconos
-├── node_modules/            # Librerías (NO se sube a GitHub)
-├── app.json                 # Configuración de Expo: nombre, ícono, orientación
-├── package.json             # Lista de librerías y comandos
-└── package-lock.json        # Versiones exactas instaladas
+├── app/                        # Las pantallas: cada archivo es una ruta
+│   ├── _layout.tsx             # Marco general (Stack): pantallas una sobre otra
+│   ├── login.tsx               # Login
+│   ├── nueva-meta.tsx          # Crear una meta
+│   ├── fondo-emergencia.tsx    # Calculadora de fondo de emergencia
+│   ├── modal.tsx               # Pantalla de ejemplo de la plantilla
+│   ├── meta/
+│   │   └── [id].tsx            # Detalle de una meta (ruta dinámica)
+│   └── (tabs)/                 # Pantallas con barra inferior
+│       ├── _layout.tsx         # El "portero" y las pestañas
+│       ├── index.tsx           # Inicio (dashboard)
+│       ├── presupuestos.tsx    # Presupuestos
+│       └── metas.tsx           # Metas
+├── components/
+│   └── modal-transaccion.tsx   # Hoja para agregar ingresos y gastos
+├── constants/                  # api.ts (dirección del backend) y colores
+├── services/                   # sesion.ts (el token) y api.ts (peticiones con token)
+├── utils/                      # formato.ts (pesos) y presupuestos.ts (colores y alertas)
+├── hooks/                      # Funciones reutilizables de React (plantilla)
+├── assets/                     # Imágenes e íconos
+├── node_modules/               # Librerías (NO se sube a GitHub)
+├── app.json                    # Configuración de Expo
+├── package.json                # Lista de librerías y comandos
+└── package-lock.json           # Versiones exactas instaladas
 ```
+
+**Librerías agregadas al proyecto** (siempre con `npx expo install`, que escoge la versión compatible con el SDK 54):
+
+| Librería | Para qué |
+|---|---|
+| `expo-secure-store` | Guardar el token cifrado |
+| `react-native-svg` | Dibujar el anillo de progreso de las metas |
+| `@react-native-community/slider` | El deslizador de la calculadora |
 
 **Equivalencias con el backend:**
 
@@ -1607,16 +1644,374 @@ export default function TabLayout() {
 - **`<Redirect href="/login" />`** → envía al Login en vez de dibujar las pestañas.
 - Si el backend está apagado, se muestra el Login, pero el token **no** se borra.
 
-### 📄 `app/(tabs)/index.tsx` — Inicio (provisional)
+Las pestañas (Sesión 22):
 
 ```tsx
-  async function cerrarSesion() {
+  return (
+    <Tabs
+      screenOptions={{
+        tabBarActiveTintColor: '#1A1A1D',
+        tabBarInactiveTintColor: '#85858C',
+        headerShown: false,
+        tabBarButton: HapticTab,
+      }}>
+      <Tabs.Screen
+        name="index"
+        options={{
+          title: 'Inicio',
+          tabBarIcon: ({ color }) => <MaterialIcons size={24} name="home" color={color} />,
+        }}
+      />
+      <Tabs.Screen
+        name="presupuestos"
+        options={{
+          title: 'Presup.',
+          tabBarIcon: ({ color }) => <MaterialIcons size={24} name="track-changes" color={color} />,
+        }}
+      />
+      <Tabs.Screen
+        name="metas"
+        options={{
+          title: 'Metas',
+          tabBarIcon: ({ color }) => <MaterialIcons size={24} name="favorite" color={color} />,
+        }}
+      />
+    </Tabs>
+```
+
+- **`name="presupuestos"`** → debe coincidir con el nombre del archivo, sin la extensión.
+- **`MaterialIcons`** → íconos de Android: `home`, `track-changes` (diana) y `favorite` (corazón).
+- **Colores** → pestaña activa en tinta `#1A1A1D` y las demás en gris `#85858C`, como el diseño.
+- ⚠️ **Todo archivo dentro de `(tabs)` se vuelve pestaña**, aunque no esté en esta lista. Por eso hubo que borrar `explore.tsx`.
+
+### 📄 `services/api.ts` — Peticiones con token
+
+```ts
+import { URL_API } from '@/constants/api';
+import { borrarToken, obtenerToken } from '@/services/sesion';
+
+export class SesionVencidaError extends Error {}
+
+type Opciones = {
+  method?: string;
+  body?: unknown;
+};
+
+export async function pedirConToken(ruta: string, opciones: Opciones = {}) {
+  const token = await obtenerToken();
+
+  if (token === null) {
+    throw new SesionVencidaError();
+  }
+
+  const respuesta = await fetch(`${URL_API}${ruta}`, {
+    method: opciones.method ?? 'GET',
+    headers: {
+      Authorization: `Bearer ${token}`,
+      'Content-Type': 'application/json',
+    },
+    body: opciones.body !== undefined ? JSON.stringify(opciones.body) : undefined,
+  });
+
+  if (respuesta.status === 401) {
     await borrarToken();
-    router.replace('/login');
+    throw new SesionVencidaError();
+  }
+
+  if (!respuesta.ok) {
+    throw new Error(`El servidor respondió ${respuesta.status}`);
+  }
+
+  if (respuesta.status === 204) {
+    return null;
+  }
+
+  return await respuesta.json();
+}
+```
+
+- **Para qué** → cada pantalla pide datos con token. En vez de repetir el `fetch` con `Authorization`, se escribe una vez, como el `obtener_usuario_actual` del backend.
+- **`opciones: Opciones = {}`** → segundo parámetro opcional, como `descripcion: str | None = None` en Python. Sin él hace un GET.
+- **`body?: unknown`** → los datos a enviar; `JSON.stringify` los convierte en texto.
+- **`class SesionVencidaError extends Error {}`** → un tipo de error propio, para que la pantalla distinga "sesión vencida, ve al Login" de "el servidor falló".
+- **`throw`** → lanza el error, como `raise` en Python.
+- **`204`** → respuesta sin contenido (al borrar); `.json()` fallaría, por eso se devuelve `null`.
+
+### 📄 `utils/formato.ts` — Montos en pesos
+
+```ts
+export function formatoCOP(valor: number) {
+  const signo = valor < 0 ? '-' : '';
+  const entero = Math.round(Math.abs(valor)).toString();
+  const conPuntos = entero.replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+  return `${signo}$${conPuntos}`;
+}
+
+export function abreviarCOP(valor: number) {
+  if (valor >= 1000000) {
+    const millones = (valor / 1000000).toFixed(1).replace('.0', '').replace('.', ',');
+    return `$${millones}M`;
+  }
+  if (valor >= 1000) {
+    return `$${Math.round(valor / 1000)}k`;
+  }
+  return `$${Math.round(valor)}`;
+}
+```
+
+- **`formatoCOP`** → `700000` → `$700.000`. No se usa `toLocaleString('es-CO')` porque algunos Android no aplican bien el formato colombiano.
+- **La expresión regular** `\B(?=(\d{3})+(?!\d))` pone un punto cada tres cifras desde la derecha.
+- **`abreviarCOP`** → montos cortos para las metas: `$1,2M`, `$300k`. `toFixed(1)` deja un decimal, se quita el `.0` sobrante y se cambia el punto por coma.
+
+### 📄 `utils/presupuestos.ts` — Colores y alertas compartidos
+
+```ts
+import { formatoCOP } from '@/utils/formato';
+
+export type Presupuesto = {
+  id: number;
+  categoria: string;
+  limite: number;
+  gastado: number;
+  porcentaje: number;
+  estado: string;
+};
+
+export type Alerta = {
+  tipo: 'roja' | 'ambar';
+  mensaje: string;
+};
+
+export function colorPorPorcentaje(porcentaje: number) {
+  if (porcentaje >= 100) {
+    return '#D45F4D';
+  }
+  if (porcentaje >= 80) {
+    return '#DD9F38';
+  }
+  return '#3E8C5C';
+}
+
+export function buscarAlerta(presupuestos: Presupuesto[]): Alerta | null {
+  const excedido = presupuestos.find((p) => p.porcentaje >= 100);
+  if (excedido) {
+    return {
+      tipo: 'roja',
+      mensaje: `⚠ ${excedido.categoria}: te pasaste ${formatoCOP(excedido.gastado - excedido.limite)}`,
+    };
+  }
+
+  const cerca = presupuestos.find((p) => p.porcentaje >= 80);
+  if (cerca) {
+    return {
+      tipo: 'ambar',
+      mensaje: `${cerca.categoria}: te quedan ${formatoCOP(cerca.limite - cerca.gastado)} este mes`,
+    };
+  }
+
+  return null;
+}
+```
+
+- Lo usan Inicio y Presupuestos. Antes vivía dentro de Inicio; moverlo aquí sin cambiar lo que se ve se llama **refactorizar**.
+- **`colorPorPorcentaje`** → la regla del diseño: `≥100` rojo, `≥80` ámbar, si no verde. Primero la condición más restrictiva.
+- **`.find(...)`** → devuelve el primer elemento que cumple la condición, o `undefined`.
+- **`buscarAlerta`** → primero busca una categoría excedida (roja); si no hay, una cerca (ámbar); si no, `null`.
+
+### 📄 `app/(tabs)/index.tsx` — Inicio (dashboard)
+
+Carga cuatro cosas al tiempo y las dibuja en tarjetas: saldo, alerta, presupuesto del mes y movimientos.
+
+```tsx
+  async function cargarDatos() {
+    try {
+      const [datosPerfil, datosResumen, datosPresupuestos, datosTransacciones] =
+        await Promise.all([
+          pedirConToken('/perfil'),
+          pedirConToken('/analisis/resumen'),
+          pedirConToken('/presupuestos'),
+          pedirConToken('/transacciones'),
+        ]);
+      setPerfil(datosPerfil);
+      setResumen(datosResumen);
+      setPresupuestos(datosPresupuestos);
+      setTransacciones(datosTransacciones);
+    } catch (e) {
+      if (e instanceof SesionVencidaError) {
+        router.replace('/login');
+        return;
+      }
+      console.log('Error al cargar el inicio:', e);
+      setError('No se pudieron cargar tus datos');
+    }
   }
 ```
 
-- Primero borra el token y luego va al Login. Si el token siguiera guardado, la app volvería a entrar sola.
+- **`type Resumen`, `Perfil`, `Transaccion`** → la forma de los datos que llegan, igual que los esquemas del backend.
+- **`Promise.all([...])`** → hace las cuatro peticiones **al mismo tiempo** y espera a que terminen todas.
+- **`cargarDatos` fuera del `useEffect`** → para poder llamarla otra vez después de guardar una transacción.
+- **`useState<Perfil | null>(null)`** → `null` significa "todavía no llega"; mientras tanto se muestra la ruedita.
+
+```tsx
+  const totalLimite = presupuestos.reduce((suma, p) => suma + p.limite, 0);
+  const totalGastado = presupuestos.reduce((suma, p) => suma + p.gastado, 0);
+  const porcentajeTotal = totalLimite > 0 ? Math.round((totalGastado / totalLimite) * 100) : 0;
+  const colorTotal = colorPorPorcentaje(porcentajeTotal);
+  const alerta = buscarAlerta(presupuestos);
+
+  const recientes = [...transacciones]
+    .sort((a, b) => new Date(b.fecha).getTime() - new Date(a.fecha).getTime())
+    .slice(0, 5);
+```
+
+- **`.reduce((suma, p) => suma + p.limite, 0)`** → suma un campo de toda la lista, empezando en 0; como `sum()` en Python.
+- **`condición ? a : b`** → un `if` en una línea; evita dividir por cero.
+- **`[...transacciones]`** → copia la lista antes de ordenarla, porque el estado de React no se modifica directamente.
+- **`.sort(...)`** → de la más nueva a la más vieja; `getTime()` convierte la fecha en milisegundos. Se ordena aquí porque el endpoint no tiene `order_by`.
+- **`.slice(0, 5)`** → solo las 5 más recientes.
+
+En la pantalla:
+- **`{alerta !== null && (...)}`** → dibuja el banner solo si hay alerta.
+- **`recientes.map((t) => ...)`** → una fila por transacción; **`key={t.id}`** le da a React un identificador único por fila.
+- **`COLORES_CATEGORIA[t.categoria] ?? '#85858C'`** → el color de la categoría, o gris si no está en la lista.
+- **La barra de progreso** → dos cajas: la gris de fondo y la de color con `width` en porcentaje. `Math.min(..., 100)` evita que se salga.
+- **El botón `+`** → `position: 'absolute'` lo deja flotando fijo en la esquina; un `View` envuelve el `ScrollView` para que no se desplace con la lista.
+- **`cerrarSesion`** → primero borra el token y luego va al Login (provisional, se moverá a Ajustes).
+
+### 📄 `components/modal-transaccion.tsx` — Agregar ingresos y gastos
+
+Es un **componente**, no una pantalla: por eso va en `components/`. Inicio lo usa así:
+
+```tsx
+      <ModalTransaccion
+        visible={modalVisible}
+        onCerrar={() => setModalVisible(false)}
+        onGuardado={transaccionGuardada}
+      />
+```
+
+```tsx
+  function presionarTecla(tecla: string) {
+    if (tecla === '⌫') {
+      setMonto(monto.slice(0, -1));
+      return;
+    }
+
+    if (monto === '' && tecla.startsWith('0')) {
+      return;
+    }
+
+    const nuevoMonto = monto + tecla;
+    if (nuevoMonto.length > MAX_DIGITOS) {
+      return;
+    }
+
+    setMonto(nuevoMonto);
+  }
+```
+
+- **`Props`** → lo que el componente recibe. `onCerrar` y `onGuardado` son **funciones** que Inicio le entrega para que el modal le avise. `() => void` = "función que no recibe ni devuelve nada".
+- **`Modal`** con `animationType="slide"` → la hoja sube desde abajo; `onRequestClose` responde al botón Atrás.
+- **El monto como texto** → el teclado va pegando dígitos; solo se convierte con `Number(monto)` al mostrarlo y guardarlo.
+- **`presionarTecla`** → `⌫` borra con `slice(0, -1)`; no deja empezar en 0 ni pasar de 10 dígitos.
+- **Cambiar de tipo borra la categoría** → "Comida" no es válida para un ingreso.
+- **`disabled={guardando}`** → evita que un doble toque cree la transacción dos veces.
+- **`finally`** → se ejecuta siempre, salga bien o mal.
+- **Teclado en cuadrícula** → `width: '33.33%'` + `flexWrap: 'wrap'`: tres teclas por fila.
+- **Pendiente del diseño** → al guardar un gasto debería ir a Presupuestos; hoy se queda en Inicio y lo recarga.
+
+### 📄 `app/(tabs)/presupuestos.tsx` — Presupuestos
+
+```tsx
+  useFocusEffect(
+    useCallback(() => {
+      cargarPresupuestos();
+    }, [])
+  );
+```
+
+- **`useFocusEffect`** → a diferencia de `useEffect`, carga los datos **cada vez que entras a la pestaña**. Si agregas un gasto en Inicio y vienes aquí, ya se ve.
+- **`useCallback`** → `useFocusEffect` lo pide para no crear la función en cada dibujo; van juntos.
+- **Tarjeta roja** → solo para las categorías que pasan del 100%, con "⚠ Te pasaste $X".
+
+### 📄 `app/(tabs)/metas.tsx` — Metas
+
+- **`metas.map((meta, indice) => ...)`** → `map` también da la posición; la primera (`indice === 0`) es la **tarjeta héroe**: fondo oscuro y barra lima.
+- **`borderStyle: 'dashed'`** → el borde punteado de "+ Nueva meta de ahorro".
+- **`router.push('/nueva-meta')`** → abre una pantalla **encima**; a diferencia de `replace`, deja Metas en el historial para volver.
+- **`` router.push(`/meta/${meta.id}`) ``** → abre el detalle de esa meta.
+
+### 📄 `app/nueva-meta.tsx` — Crear una meta
+
+```tsx
+  const objetivoNumero = Number(objetivo);
+  const mesesNumero = Number(meses);
+  const cuota = objetivoNumero > 0 && mesesNumero > 0 ? objetivoNumero / mesesNumero : 0;
+```
+
+- **`<Stack.Screen options={{ title: 'Nueva meta' }} />`** → pone el título desde la propia pantalla, sin tocar el `_layout.tsx` general. La barra trae la flecha para volver.
+- **La cuota no es un estado, es un cálculo** → se recalcula en cada dibujo, así cambia mientras escribes. Regla del diseño: `objetivo ÷ meses`.
+- **`soloDigitos`** → `texto.replace(/\D/g, '')` borra todo lo que no sea número.
+- **`keyboardType="number-pad"`** → teclado numérico del celular.
+- **`router.back()`** → al crearla vuelve a Metas, que recarga sola con `useFocusEffect`.
+
+### 📄 `app/meta/[id].tsx` — Detalle de una meta
+
+**Ruta dinámica**: los corchetes dicen que esa parte de la dirección es variable. `/meta/5` y `/meta/12` abren el mismo archivo, como `/metas/{meta_id}` en el backend.
+
+```tsx
+function AnilloProgreso({ porcentaje }: { porcentaje: number }) {
+  const progreso = Math.min(porcentaje, 100) / 100;
+  const espacioVacio = CIRCUNFERENCIA * (1 - progreso);
+
+  return (
+    <Svg width={TAMANO} height={TAMANO}>
+      <Circle
+        cx={TAMANO / 2}
+        cy={TAMANO / 2}
+        r={RADIO}
+        stroke="#E3E3E8"
+        strokeWidth={GROSOR}
+        fill="none"
+      />
+      {progreso > 0 && (
+        <Circle
+          cx={TAMANO / 2}
+          cy={TAMANO / 2}
+          r={RADIO}
+          stroke="#1F6F5C"
+          strokeWidth={GROSOR}
+          fill="none"
+          strokeDasharray={CIRCUNFERENCIA}
+          strokeDashoffset={espacioVacio}
+          strokeLinecap="round"
+          transform={`rotate(-90 ${TAMANO / 2} ${TAMANO / 2})`}
+        />
+      )}
+    </Svg>
+  );
+}
+```
+
+- **`useLocalSearchParams`** → lee el `id` de la dirección. Llega como texto, por eso se compara con `Number(id)`.
+- **El backend no tiene `GET /metas/{id}`** → la pantalla pide la lista y busca la meta con `.find(...)`.
+- **El anillo con SVG** → dos círculos: el gris es la pista; el verde es una línea punteada con un solo guion del largo de la circunferencia, y `strokeDashoffset` deja vacía la parte que falta.
+- **`rotate(-90 ...)`** → el círculo empieza a dibujarse a las 3 del reloj; girarlo lo hace arrancar a las 12.
+- **Aportar** → `POST /metas/{id}/aportar` con la cuota mensual; la respuesta ya trae la meta actualizada y se usa directo con `setMeta`.
+- Si la meta está cumplida, el botón se desactiva y dice "¡Meta cumplida!".
+
+### 📄 `app/fondo-emergencia.tsx` — Calculadora de fondo de emergencia
+
+```tsx
+  const gastosNumero = Number(gastos);
+  const objetivo = gastosNumero * mesesColchon;
+  const cuota = objetivo / plazo;
+```
+
+- **El cálculo se hace en la app**, no con `/metas/calcular-fondo-emergencia`, para que cambie en vivo sin una petición por cada movimiento. La fórmula es la misma del backend.
+- **`Slider`** → `minimumValue={3}`, `maximumValue={36}`, `step={1}`; `onValueChange={setPlazo}` actualiza mientras se arrastra.
+- **Chips de colchón** → salen de `OPCIONES_COLCHON = [3, 6, 9, 12]`; `flex: 1` los reparte en partes iguales.
+- **"Crear como meta"** → crea una meta **nueva** llamada "Fondo de emergencia"; no modifica una existente.
 
 ### 📄 `app/_layout.tsx` — El marco general
 
@@ -1626,7 +2021,7 @@ Se agregó una línea para que el Login no muestre la barra superior con el tít
 <Stack.Screen name="login" options={{ headerShown: false }} />
 ```
 
-> Hay **dos** `_layout.tsx`: el de `app/` ordena las pantallas una sobre otra (`Stack`) y el de `app/(tabs)/` arma las pestañas (`Tabs`).
+> Hay **dos** `_layout.tsx`: el de `app/` ordena las pantallas una sobre otra (`Stack`) y el de `app/(tabs)/` arma las pestañas (`Tabs`). ⚠️ Antes de pegar código, revisa la ruta encima del editor (`app > _layout.tsx` o `app > (tabs) > _layout.tsx`). Si el código de las pestañas va al general, la app queda en blanco.
 
 ### El viaje completo de un login
 
@@ -1662,6 +2057,12 @@ Se necesitan **dos terminales abiertas a la vez**:
 | "Port 8081 is being used by another process" | Hay otro Expo encendido | Aceptar el 8082 con `Y` y escanear el QR nuevo |
 | `401` en `/docs` después de autorizarse | El token se pegó con comillas o ya venció | Authorize → Logout y pegarlo sin comillas |
 | No encuentra una librería después de `git pull` | `node_modules` no viaja por GitHub | Correr `npm install` |
+| App en blanco después de cambiar un `_layout.tsx` | Código pegado en el `_layout.tsx` equivocado | Revisar la ruta encima del editor y restaurar el general |
+| Aparece una pestaña que no está en el `_layout` | Hay un archivo dentro de `(tabs)` | Borrar el archivo (por ejemplo, `explore.tsx`) |
+| Línea roja en `router.push('/ruta-nueva')` | Las rutas tipadas aún no conocen la pantalla nueva | Reiniciar Expo o **TypeScript: Restart TS Server** |
+| "No apps connected" al presionar `r` | El celular no está conectado a Expo | Escanear el QR en Expo Go |
+| `uvicorn` o `Activate.ps1` no se reconoce | La terminal está en otra carpeta (por ejemplo, `C:\WINDOWS\system32`) | `cd` a la carpeta del proyecto o usar la terminal de VS Code |
+| "32 vulnerabilities" al instalar | Reporte de `npm audit` sobre dependencias | No correr `npm audit fix --force` |
 
 ---
 
